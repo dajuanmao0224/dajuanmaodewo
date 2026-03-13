@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<link rel="stylesheet" href="{{ url_for('static', filename='css/comic_reader.css') }}">
+<title>漫画阅读</title>
+
+</head>
+
+<body>
+
+<div class="reader">
+
+  <!-- PC 章节 -->
+  <div class="chapter-list">
+    <div class="chapter-header">
+      <div class="chapter-title">章节列表</div>
+      <div class="back-btn" data-url="{{ url_for('comic.comic_search') }}">返回</div >
+    </div>
+    <div id="pcChapterList"></div>
+  </div>
+
+  <!-- 漫画内容 -->
+  <div class="content" id="content"></div>
+
+  <!--  缩放按钮-->
+  <div class="zoom-controls">
+      <button onclick="zoomOut()">－</button>
+      <span id="zoomPercent">100%</span>
+      <button onclick="zoomIn()">＋</button>
+  </div>
+</div>
+
+<!-- 手机底部 -->
+<div class="mobile-bar">
+  <div class="go-search" data-url="{{ url_for('comic.comic_search') }}">返回</div>
+  <div onclick="toggleChapters()">选择章节</div>
+  <div>第 <span id="currentChapter">1</span> 话</div>
+</div>
+
+<!-- 手机遮罩 -->
+<div class="chapter-backdrop" id="chapterBackdrop"></div>
+
+<!-- 手机章节 -->
+<div class="chapter-modal" id="mobileChapters">
+  <h3 style="padding:16px;">章节列表</h3>
+  <div id="mobileChapterList"></div>
+</div>
+
+<!-- 下一话 -->
+<div id="nextChapterBtn">继续阅读 · 下一话</div>
+
+<script>
+
+const params = new URLSearchParams(window.location.search)
+const workId = Number(params.get('work_id'))
+const PAGE_SIZE = 5
+let currentImages = []     // 当前章节所有图片
+let loadedCount = 0        // 已加载数量
+let loadObserver = null    // 图片加载 observer
+let endObserver = null     // 章节结束 observer
+let loadSentinel = null   // 加载哨兵
+let endSentinel = null    // 章节结束哨兵
+let chapters = []   // 全局
+
+// 缩放按钮
+let zoomLevel = 1
+const zoomStep = 0.1
+const minZoom = 0.2
+const maxZoom = 1
+
+// 路由跳转
+/**** 路由跳转 ****/
+document.addEventListener('click', e => {
+  const btn = e.target.closest('.back-btn, .go-search')
+  if (!btn) return
+
+  const url = btn.dataset.url
+  if (url) location.href = url
+})
+
+/* ===== 获取漫画章节 ===== */
+fetch(`/general/api/chapters?work_id=${workId}`)
+  .then(res => res.json())
+  .then(data => {
+    chapters = data.chapters
+    renderChapters(chapters)
+    loadChapter(0)
+  })
+
+const contentEl = document.getElementById("content")
+const nextBtn = document.getElementById("nextChapterBtn")
+let currentChapter = 0
+
+/* ===== 渲染章节列表 ===== */
+function renderChapters(chapters) {
+  const pc = document.getElementById("pcChapterList")
+  const mobile = document.getElementById("mobileChapterList")
+
+  pc.innerHTML = ""
+  mobile.innerHTML = ""
+
+  chapters.forEach((ch, i) => {
+    const el = document.createElement("div")
+    el.className = "chapter-item"
+    el.innerText = ch.chapter_title
+
+    el.onclick = () => loadChapter(i)
+    pc.appendChild(el)
+
+    const m = el.cloneNode(true)
+    m.onclick = () => loadChapter(i)
+    mobile.appendChild(m)
+  })
+}
+
+/* ===== 加载章节 ===== */
+async function loadChapter(idx) {
+  const ch = chapters[idx]        // 获取章节对象
+  currentChapter = idx
+  contentEl.innerHTML = ""
+
+  // 清理旧 observer
+  loadObserver?.disconnect()
+  endObserver?.disconnect()
+
+  // ===== 请求图片列表 =====
+  try {
+    const res = await fetch(
+      `/general/api/chapter/images?work_id=${workId}&chapter_index=${ch.chapter_index}`
+    )
+    if (!res.ok) throw new Error("Failed to load images")
+    const imagePaths = await res.json()
+    currentImages = imagePaths.map(p =>
+      `/data/comic/${p.replace(/\\/g, "/")}` // 转成斜杠
+    )
+  } catch (err) {
+    console.error(err)
+    alert("加载章节图片失败")
+    return
+  }
+
+  loadedCount = 0
+  nextBtn.classList.remove("show")
+
+  // 初始化图片加载哨兵
+  loadSentinel = document.createElement("div")
+  loadSentinel.style.height = "1px"
+  contentEl.appendChild(loadSentinel)
+
+  // 初始化 observer
+  initLoadObserver()
+  initEndObserver()
+
+  // 首次加载
+  loadMoreImages()
+
+  contentEl.scrollTop = 0
+  document.getElementById("currentChapter").innerText = idx + 1
+  document.getElementById("mobileChapters").classList.remove("show")
+  document.getElementById("chapterBackdrop").classList.remove("show")
+
+  // 高亮当前章节
+  document.querySelectorAll("#pcChapterList .chapter-item, #mobileChapterList .chapter-item")
+  .forEach(el => el.classList.remove("active"))
+
+  document.querySelectorAll("#pcChapterList .chapter-item")[idx]
+    ?.classList.add("active")
+
+  document.querySelectorAll("#mobileChapterList .chapter-item")[idx]
+    ?.classList.add("active")
+
+}
+
+/* ===== 图片懒加载  ===== */
+function loadMoreImages() {
+  if (loadedCount >= currentImages.length) return
+
+  const end = Math.min(
+    loadedCount + PAGE_SIZE,
+    currentImages.length
+  )
+
+  for (let i = loadedCount; i < end; i++) {
+    const img = document.createElement("img")
+    img.src = currentImages[i]
+    img.loading = "lazy"
+    img.style.width = (zoomLevel * 100) + "%"
+    contentEl.insertBefore(img, loadSentinel)
+  }
+
+  loadedCount = end
+  if (
+    loadedCount >= currentImages.length &&
+    !contentEl.contains(endSentinel)
+  ) {
+    contentEl.appendChild(endSentinel)
+    endObserver.observe(endSentinel)
+  }
+}
+
+function initLoadObserver() {
+  loadObserver = new IntersectionObserver(entries => {
+    if (entries[0].isIntersecting) {
+      loadMoreImages()
+    }
+  }, {
+    root: contentEl,
+    rootMargin: "200px"
+  })
+
+  loadObserver.observe(loadSentinel)
+}
+
+function initEndObserver() {
+  if (endSentinel) endObserver?.disconnect()
+  endSentinel = document.createElement("div")
+  endSentinel.style.height = "1px"
+
+  endObserver = new IntersectionObserver(() => {
+    // 当 observer 触发时，不直接显示按钮，而是调用统一判断函数
+    updateNextBtnVisibility()
+  }, { root: contentEl })
+
+  endObserver.observe(endSentinel)
+}
+
+/* ===== 接近底部显示按钮 ===== */
+function updateNextBtnVisibility() {
+  const remain =
+    contentEl.scrollHeight -
+    (contentEl.scrollTop + contentEl.clientHeight)
+
+  // 条件：已加载完当前章节所有图片 && 滚动到底部 && 不是最后一章
+  const show = loadedCount >= currentImages.length &&
+               remain < 1 && // 确保滚动到底
+               currentChapter < chapters.length - 1
+
+  if (show) {
+    nextBtn.classList.add("show")
+  } else {
+    nextBtn.classList.remove("show")
+  }
+}
+
+contentEl.addEventListener("scroll", updateNextBtnVisibility)
+
+nextBtn.onclick = () => {
+  if (currentChapter < chapters.length - 1) {
+    loadChapter(currentChapter + 1)
+  }
+}
+
+function toggleChapters() {
+  const modal = document.getElementById("mobileChapters");
+  const backdrop = document.getElementById("chapterBackdrop");
+
+  modal.classList.toggle("show");
+  backdrop.classList.toggle("show");
+}
+
+// 点击遮罩收起弹窗
+document.getElementById("chapterBackdrop").addEventListener("click", () => {
+  document.getElementById("mobileChapters").classList.remove("show");
+  document.getElementById("chapterBackdrop").classList.remove("show");
+});
+
+// 页面缩放
+function applyZoom() {
+  zoomLevel = Number(zoomLevel.toFixed(2))
+  const imgs = contentEl.querySelectorAll("img")
+  imgs.forEach(img => {
+    img.style.width = (zoomLevel * 100) + "%"
+  })
+
+  document.getElementById("zoomPercent").innerText =
+    Math.round(zoomLevel * 100) + "%"
+}
+
+function zoomIn() {
+  zoomLevel = Math.min(maxZoom, zoomLevel + zoomStep)
+  applyZoom()
+}
+
+function zoomOut() {
+  zoomLevel = Math.max(minZoom, zoomLevel - zoomStep)
+  applyZoom()
+}
+</script>
+
+</body>
+</html>

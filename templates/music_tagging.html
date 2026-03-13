@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" href="{{ url_for('static', filename='favicon.ico') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/music_tagging.css') }}">
+<title>音乐打标</title>
+</head>
+
+<body>
+<!--提示框-->
+<div id="toast" class="toast"></div>
+
+<div class="container">
+
+<!-- 搜索 -->
+<div class="search-bar">
+  <input type="text" placeholder="搜索歌曲 / 歌手…">
+
+  <!-- 桌面端文字按钮 -->
+  <button class="btn-text search-btn">搜歌曲</button>
+  <button class="btn-text back-btn" data-url="{{ url_for('home.home') }}">返回</button>
+  <button class="btn-text" id="btn-import">导入数据</button>
+
+  <!-- 手机端 -->
+  <button class="btn-icon btn-search" aria-label="搜索"></button>
+  <button class="btn-icon btn-back" aria-label="返回" data-url="{{ url_for('home.home') }}"></button>
+</div>
+
+<!-- ===== 分类筛选===== -->
+<div id="filter-container"></div>
+
+<!-- ===== 灰色分隔栏===== -->
+<div class="center-divider"></div>
+
+<!-- ===== 搜索结果，导入结果（音乐播放器） ===== -->
+<div class="results" id="results-container"></div>
+
+<!-- 用于标签编辑的底部弹窗-->
+<div id="tag-modal" class="modal hidden">
+  <div class="modal-content">
+    <div id="filter-container-pop"></div>
+
+    <div class="modal-footer">
+      <button id="tag-cancel">取消</button>
+      <button id="tag-submit">确定</button>
+    </div>
+  </div>
+</div>
+
+</div>
+
+<script src="{{ url_for('static', filename='js/general.js') }}"></script>
+<script src="{{ url_for('static', filename='js/tag_general.js') }}"></script>
+<script>
+
+const resultsContainer = document.querySelector('.results')
+const searchInput = document.querySelector('.search-bar input')
+const searchBtns = document.querySelectorAll('.search-btn, .btn-search')
+let totalPages = 1
+let currentEditingCard = null
+let allTagCategories = []
+
+const importBtn = document.getElementById('btn-import')
+const tagModal = document.getElementById('tag-modal')
+const tagCancelBtn = document.getElementById('tag-cancel')
+const tagSubmitBtn = document.getElementById('tag-submit')
+
+// 当前的资源类型
+const resourceTypeId = 3
+
+// 提示框
+let toastTimer = null
+
+/**** 路由跳转 ****/
+document.addEventListener('click', e => {
+  const btn = e.target.closest('.back-btn, .btn-back')
+  if (!btn) return
+
+  const url = btn.dataset.url
+  if (url) location.href = url
+})
+
+/**** 页面首次打开时的标签渲染 ****/
+// 从后端获取所有用于筛选的标签
+fetch(`/general/api/tags?resource_type_id=${resourceTypeId}`)
+  .then(res => res.json())
+  .then(res => {
+    if (!res.success) return
+    renderFilters(res.data)
+  })
+
+/*** 导入打标数据 ***/
+// 点击导入按钮
+importBtn.addEventListener('click', () => {
+  resultsContainer.innerHTML = ''
+  document.querySelector('#pagination')?.remove()
+  fetch(`/general/api/tagging/pending?resource_type_id=${resourceTypeId}`)
+    .then(res => res.json())
+    .then(res => {
+      if (!Array.isArray(res.data) || res.data.length === 0) {
+        showToast('暂无更多数据', 'warning')
+        return
+      }
+      if (!res.success) return
+      renderPendingSongs(res.data)
+      showToast('导入成功')
+    })
+})
+
+// 渲染未打标音乐卡片 + 搜索复用逻辑
+function renderPendingSongs(data, flag='tagging') {
+  // 根据 flag 设置按钮属性
+  let tagClass = 'tag-btn'
+  let tagTitle = '新增标签'
+  let tagText = '新增标签'
+  let cardStatus = 'add'
+  let search_data = null
+
+  if (flag === 'search') {
+    tagClass = 'tag-edit-btn'
+    tagTitle = '编辑标签'
+    tagText = '编辑标签'
+    cardStatus = 'edit'
+    search_data = data
+    data = data.list
+  }
+
+  data.forEach(item => {
+    const card = document.createElement('div')
+    card.className = 'music-card'
+    card.dataset.workId = item.work_id
+    card.dataset.resourceTypeId = item.resource_type_id
+    card.dataset.cardStatus = cardStatus
+    card.dataset.audio = item.audio_url
+    card.dataset.lyric = item.audio_url.replace(/\.mp3$/, '.lrc')
+
+    // 构建标签显示 HTML（仅 search 模式）
+    let tagsHtml = ''
+    if (flag === 'search' && Array.isArray(item.tags)) {
+      tagsHtml = `<div class="tags-show" style="margin:4px 0; display:flex;gap:4px;flex-wrap:wrap;">` +
+        item.tags.map(t => `<span class="tag-item" data-tag-id="${t.id}">${t.name}</span>`).join('') +
+        `</div>`
+    }
+
+    card.innerHTML = `
+      <audio></audio>
+      <div class="player-top">
+        <div class="player-row">
+          <button class="play-btn"><span class="icon play"></span></button>
+          <canvas class="waveform"></canvas>
+        </div>
+        <input class="progress" type="range" min="0" max="100" value="0">
+      </div>
+
+      <div class="lyrics"></div>
+
+      <div class="music-info">
+        <div class="music-meta">
+          <span class="music-title">${item.title.replace(/\.[^/.]+$/, '')}</span>
+          <span class="dot">·</span>
+          <span class="music-artist">${item.artist}</span>
+        </div>
+
+        ${tagsHtml}
+
+        <div class="${tagClass}" title="${tagTitle}">${tagText}</div>
+      </div>
+
+      <div class="tagging-tags" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;"></div>
+    `
+
+    resultsContainer.appendChild(card)
+  })
+
+  if(flag === 'search'){
+    // 搜索场景下渲染分页
+    renderPagination(renderPendingSongs, search_data)
+  }
+
+  // 新增卡片后重新初始化播放器和打标事件
+  initPlayers()
+}
+
+// ===== 初始化播放器（波形、进度条、歌词） =====
+function initPlayers() {
+  document.querySelectorAll('.music-card').forEach(card => {
+    const audio = card.querySelector('audio')
+    const playBtn = card.querySelector('.play-btn')
+    const progress = card.querySelector('.progress')
+    const canvas = card.querySelector('.waveform')
+    const lyricsBox = card.querySelector('.lyrics')
+    const audioSrc = card.dataset.audio
+    const lyricSrc = card.dataset.lyric
+    const workId = card.dataset.workId
+
+    audio.src = audioSrc
+
+    // ===== 初始化灰色波形 =====
+    const ctx = canvas.getContext('2d')
+    canvas.width = canvas.offsetWidth
+    canvas.height = canvas.offsetHeight
+    function drawPlaceholderWave() {
+      ctx.clearRect(0,0,canvas.width,canvas.height)
+      ctx.fillStyle = '#d1d5db'
+      const bars = 48
+      const barW = canvas.width / bars
+      for (let i = 0; i < bars; i++) {
+        const h = Math.random() * canvas.height * 0.6 + 6
+        ctx.fillRect(i * barW, canvas.height - h, barW * 0.6, h)
+      }
+    }
+    drawPlaceholderWave()
+
+    // ===== Web Audio 波形 =====
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)()
+    const source = audioCtx.createMediaElementSource(audio)
+    const analyser = audioCtx.createAnalyser()
+    analyser.fftSize = 256
+    source.connect(analyser)
+    analyser.connect(audioCtx.destination)
+    const dataArray = new Uint8Array(analyser.frequencyBinCount)
+
+    function drawWave() {
+      requestAnimationFrame(drawWave)
+      analyser.getByteFrequencyData(dataArray)
+      ctx.clearRect(0, 0, canvas.width, canvas.height)
+      const barCount = 48
+      const half = barCount / 2
+      const gap = 3
+      const barW = (canvas.width - gap * barCount) / barCount
+      const usableBins = Math.floor(dataArray.length * 0.85)
+      const step = Math.floor(usableBins / half)
+      const centerX = canvas.width / 2
+      ctx.fillStyle = '#1677ff'
+      for (let i = 0; i < half; i++) {
+        let sum = 0
+        for (let j = 0; j < step; j++) sum += dataArray[i * step + j]
+        const v = sum / step
+        const normalized = v / 255
+        const eased = Math.pow(normalized, 0.8)
+        const h = eased * canvas.height * 0.9
+        const xL = centerX - (i + 1) * (barW + gap)
+        const xR = centerX + i * (barW + gap)
+        ctx.fillRect(xL, canvas.height - h, barW, h)
+        ctx.fillRect(xR, canvas.height - h, barW, h)
+      }
+    }
+
+    // ===== 播放 / 暂停 =====
+    const icon = playBtn.querySelector('.icon')
+    playBtn.onclick = async () => {
+      if (audio.paused) {
+        // 先判断资源是否失效了
+        const aliveRes = await fetch('/general/api/alive', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ work_id: workId })
+        });
+        const aliveData = await aliveRes.json();
+
+        if (!aliveData.is_alive) {
+          // 资源已失效，直接移除卡片
+          showToast('资源失效，已自动移除', 'warning');
+          removeCardWithAnimation(card);
+          return;
+        }
+        await audio.play()
+        await audioCtx.resume()
+        icon.classList.remove('play')
+        icon.classList.add('pause')
+        drawWave()
+      }
+      else {
+        audio.pause()
+        icon.classList.remove('pause')
+        icon.classList.add('play')
+      }
+    }
+
+    // ===== 进度条 =====
+    audio.ontimeupdate = () => {
+      progress.value = (audio.currentTime / audio.duration) * 100 || 0
+      progress.style.setProperty('--percent', `${progress.value}%`)
+
+      // 调用歌词更新
+      const ps = lyricsBox.querySelectorAll('p')
+      ps.forEach(p => p.classList.remove('active'))
+      for (let i = ps.length - 1; i >= 0; i--) {
+        const t = parseFloat(ps[i].dataset.time) || 0
+        if (audio.currentTime >= t) {
+          ps[i].classList.add('active')
+          ps[i].scrollIntoView({ block: 'center', behavior: 'auto' }) // 避免抖动
+          break
+        }
+      }
+    }
+    progress.oninput = () => {
+      audio.currentTime = (progress.value / 100) * audio.duration
+      progress.style.setProperty('--percent', `${progress.value}%`)
+    }
+
+    // ===== LRC 加载与解析 =====
+    let lrcLines = []
+    fetch(lyricSrc)
+      .then(res => res.text())
+      .then(text => {
+        lrcLines = parseLRC(text)
+        renderLyrics(lrcLines)
+      })
+    function parseLRC(text) {
+      const lines = text.split('\n')
+      const result = []
+      lines.forEach(line => {
+        const match = line.match(/\[(\d+):(\d+\.?\d*)\](.*)/)
+        if (!match) return
+        const time = parseInt(match[1]) * 60 + parseFloat(match[2])
+        result.push({ time, text: match[3].trim() })
+      })
+      return result.sort((a,b) => a.time - b.time)
+    }
+    function renderLyrics(lines) {
+      lyricsBox.innerHTML = ''
+      lines.forEach(l => {
+        const p = document.createElement('p')
+        p.textContent = l.text
+        p.dataset.time = l.time
+        lyricsBox.appendChild(p)
+      })
+    }
+  })
+}
+
+/**** 新增标签 ****/
+// 点击添加标签按钮
+let currentTaggingCard = null
+
+// 点击 新增标签按钮 清空状态 拉标签和打开弹窗
+document.addEventListener('click', e => {
+  if (!e.target.classList.contains('tag-btn')) return
+
+  currentTaggingCard = e.target.closest('.music-card')
+
+  // 清空上一次残留的 UI 状态
+  const container = document.getElementById('filter-container-pop')
+  container.innerHTML = ''
+
+  // 拉标签
+  fetch(`/general/api/tags?resource_type_id=${resourceTypeId}`)
+    .then(res => res.json())
+    .then(res => {
+      if (!res.success) {
+        currentTaggingCard = null
+        return alert('标签加载失败')
+      }
+
+      renderFilters(res.data, 'filter-container-pop')
+
+      // 打开弹窗
+      document.getElementById('tag-modal').classList.remove('hidden')
+    })
+})
+
+// 点击取消弹窗
+document.getElementById('tag-cancel').onclick = () => {
+  closeTagModal()
+}
+
+function closeTagModal() {
+  document.getElementById('tag-modal').classList.add('hidden')
+  document.getElementById('filter-container-pop').innerHTML = ''
+  currentTaggingCard = null
+
+  // 清除所有标签的选中状态
+  const tags = document.querySelectorAll('.tag')
+  tags.forEach(tag => {
+    tag.classList.remove('active')
+  })
+}
+
+// 点击弹窗 确认按钮
+document.getElementById('tag-submit').onclick = () => {
+  if (!currentTaggingCard) return
+
+  const tagIds = Array.from(
+    document.querySelectorAll('#filter-container-pop .tag.active')
+  ).map(t => Number(t.dataset.tagId))
+
+  if (!tagIds.length) {
+    return alert('至少选择一个标签')
+  }
+
+  const workId = currentTaggingCard.dataset.workId
+  const resourceTypeId = currentTaggingCard.dataset.resourceTypeId
+  const cardStatus = currentTaggingCard.dataset.cardStatus
+
+  fetch('/general/api/tagging/tagging', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      work_id: workId,
+      tag_ids: tagIds,
+      resource_type_id: resourceTypeId
+    })
+  })
+    .then(res => res.json())
+    .then(async res => {
+      if (!res.success) {
+        alert('保存失败')
+        return
+      }
+
+      // 移除元素并且关闭弹窗 如果是编辑的情况下仅刷新标签
+      const card = currentTaggingCard
+
+      if (cardStatus !== 'edit') {
+        // 先加摇动动画
+        card.classList.add('shake')
+
+        // 动画结束后飞出去
+        card.addEventListener('animationend', function handler(e) {
+          if (e.animationName === 'shake') {
+            card.classList.remove('shake')
+            card.classList.add('fly-out-right')
+          }
+          // flyOutRight 动画结束后真正移除元素
+          if (e.animationName === 'flyOutRight') {
+            card.remove()
+          }
+        })
+      } else {
+        await refreshCardTags(card)
+        showToast('修改成功')
+      }
+
+      // 关闭弹窗
+      closeTagModal()
+    })
+}
+
+/**** 搜索功能 ****/
+// ===== 搜索按钮点击触发 =====
+searchBtns.forEach(btn => {
+  btn.addEventListener('click', () => {
+    resultsContainer.innerHTML = ''
+    currentPage = 1
+    doSearch(renderPendingSongs)
+  })
+})
+
+// ===== 获取搜索选中的标签 =====
+function getSelectedTagIds() {
+  const tags = document.querySelectorAll('.filter-group .tag.active')
+  return Array.from(tags).map(t => t.dataset.tagId)
+}
+
+/*** 编辑标签功能 ***/
+// 点击 编辑标签按钮 清空状态 拉标签和打开弹窗
+document.addEventListener('click', async e => {
+  if (!e.target.classList.contains('tag-edit-btn')) return
+
+  currentTaggingCard = e.target.closest('.music-card')
+  const workId = currentTaggingCard.dataset.workId
+
+  // 清空上一次残留的 UI 状态
+  const container = document.getElementById('filter-container-pop')
+  container.innerHTML = ''
+
+  try {
+    // 并行请求两个接口
+    const [allTagsRes, activeTagsRes] = await Promise.all([
+      fetch(`/general/api/tags?resource_type_id=${resourceTypeId}`).then(r => r.json()),
+      fetch(
+        `/general/api/tagging/tagging?work_id=${workId}&resource_type_id=${resourceTypeId}`
+      ).then(r => r.json())
+    ])
+    console.log(allTagsRes)
+    console.log(activeTagsRes)
+    if (!allTagsRes.success || !activeTagsRes.success) {
+      currentTaggingCard = null
+      return alert('标签加载失败')
+    }
+
+    // 获取已打标标签 ID
+    const activeTagIds = activeTagsRes.data.map(t => t.id)
+
+    // 渲染弹窗并点亮已打标标签
+    renderFilters(allTagsRes.data, 'filter-container-pop', activeTagIds)
+
+    // 打开弹窗
+    document.getElementById('tag-modal').classList.remove('hidden')
+  } catch (err) {
+    console.error(err)
+    currentTaggingCard = null
+    alert('标签加载失败')
+  }
+})
+
+// 刷新当前卡片
+async function refreshCardTags(card) {
+  const workId = card.dataset.workId
+  const resourceTypeId = card.dataset.resourceTypeId
+
+  const res = await fetch(
+    `/general/api/tagging/tagging?work_id=${workId}&resource_type_id=${resourceTypeId}`
+  ).then(r => r.json())
+
+  if (!res.success) return
+
+  const tagsShow = card.querySelector('.tags-show')
+  if (!tagsShow) return
+
+  tagsShow.innerHTML = res.data
+    .map(tag =>
+      `<span class="tag-item" data-tag-id="${tag.id}">${tag.name}</span>`
+    )
+    .join('')
+}
+
+</script>
+</body>
+</html>

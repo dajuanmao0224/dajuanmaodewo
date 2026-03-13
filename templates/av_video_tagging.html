@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" href="{{ url_for('static', filename='favicon.ico') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/music_tagging.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/video_tagging.css') }}">
+<title>AV打标</title>
+</head>
+
+<body>
+<!--提示框-->
+<div id="toast" class="toast"></div>
+
+<div class="container">
+
+<!-- 搜索 -->
+<div class="search-bar">
+  <input type="text" placeholder="搜索AV / 番号…">
+
+  <!-- 桌面端文字按钮 -->
+  <button class="btn-text search-btn">搜AV</button>
+  <button class="btn-text back-btn" data-url="{{ url_for('home.home') }}">返回</button>
+  <button class="btn-text" id="btn-import">导入数据</button>
+
+  <!-- 手机端 -->
+  <button class="btn-icon btn-search" aria-label="搜索"></button>
+  <button class="btn-icon btn-back" aria-label="返回" data-url="{{ url_for('home.home') }}"></button>
+</div>
+
+<!-- ===== 分类筛选===== -->
+<div id="filter-container"></div>
+
+<!-- ===== 灰色分隔栏===== -->
+<div class="center-divider"></div>
+
+<!-- ===== 搜索结果，导入结果（音乐播放器） ===== -->
+<div class="results" id="results-container"></div>
+
+<!-- 用于标签编辑的底部弹窗-->
+<div id="tag-modal" class="modal hidden">
+  <div class="modal-content">
+    <div id="filter-container-pop"></div>
+
+    <div class="modal-footer">
+      <button id="tag-cancel">取消</button>
+      <button id="tag-submit">确定</button>
+    </div>
+  </div>
+</div>
+
+</div>
+
+<script src="{{ url_for('static', filename='js/general.js') }}"></script>
+<script src="{{ url_for('static', filename='js/tag_general.js') }}"></script>
+<script>
+const resultsContainer = document.querySelector('.results')
+const searchInput = document.querySelector('.search-bar input')
+const searchBtns = document.querySelectorAll('.search-btn, .btn-search')
+let totalPages = 1
+let currentEditingCard = null
+let allTagCategories = []
+
+const importBtn = document.getElementById('btn-import')
+const tagModal = document.getElementById('tag-modal')
+const tagCancelBtn = document.getElementById('tag-cancel')
+const tagSubmitBtn = document.getElementById('tag-submit')
+
+// 当前的资源类型
+const resourceTypeId = 5
+
+// 提示框
+let toastTimer = null
+
+/**** 路由跳转 ****/
+document.addEventListener('click', e => {
+  const btn = e.target.closest('.back-btn, .btn-back')
+  if (!btn) return
+
+  const url = btn.dataset.url
+  if (url) location.href = url
+})
+
+/**** 页面首次打开时的标签渲染 ****/
+// 从后端获取所有用于筛选的标签
+fetch(`/general/api/tags?resource_type_id=${resourceTypeId}`)
+  .then(res => res.json())
+  .then(res => {
+    if (!res.success) return
+    renderFilters(res.data)
+  })
+
+/*** 导入打标数据 ***/
+// 点击导入按钮
+importBtn.addEventListener('click', () => {
+  resultsContainer.innerHTML = ''
+  document.querySelector('#pagination')?.remove()
+  fetch(`/general/api/tagging/pending?resource_type_id=${resourceTypeId}`)
+    .then(res => res.json())
+    .then(res => {
+      if (!res.success) return
+      if (!Array.isArray(res.data) || res.data.length === 0) {
+        showToast('暂无更多数据', 'warning')
+        return
+      }
+      renderPendingVideos(res.data)
+      showToast('导入成功')
+    })
+})
+
+// 渲染未打标音乐卡片 + 搜索复用逻辑
+function renderPendingVideos(data, flag='tagging') {
+  let tagClass = 'tag-btn'
+  let tagTitle = '新增标签'
+  let tagText = '新增标签'
+  let cardStatus = 'add'
+  let search_data = null
+
+  if (flag === 'search') {
+    tagClass = 'tag-edit-btn'
+    tagTitle = '编辑标签'
+    tagText = '编辑标签'
+    cardStatus = 'edit'
+    search_data = data
+    data = data.list
+  }
+
+  data.forEach(item => {
+
+    const card = document.createElement('div')
+    card.className = 'video-card'   // 改成 video-card
+    card.dataset.workId = item.work_id
+    card.dataset.resourceTypeId = item.resource_type_id
+    card.dataset.cardStatus = cardStatus
+
+    const title = item.title || ''
+    const lowerTitle = title.toLowerCase()
+    const isVideo = lowerTitle.endsWith('.mp4')
+
+    let previewHtml = ''
+
+    // 视频文件
+    if (isVideo) {
+      const thumbUrl = item.audio_url.replace(/(\.\w+)$/, "_thumb$1");
+      const poster = item.cover
+        ? `/data/video/${item.cover}`
+        : `/static/cover-placeholder.png`
+
+      previewHtml = `
+        <div class="video-preview">
+          <img class="video-cover" src="${poster}">
+          <video class="preview-video"
+                 data-src="${thumbUrl}"
+                 preload="none"
+                 muted></video>
+          <input class="progress video-progress" type="range" min="0" max="100" value="0">
+        </div>
+      `
+    }
+
+    // 目录文件
+    else {
+      const coverSrc = item.cover
+        ? `/data/video/${item.cover}`
+        : `/static/cover-placeholder.png`
+
+      previewHtml = `
+        <div class="folder-preview">
+          <img src="${coverSrc}" class="folder-cover">
+        </div>
+      `
+    }
+
+    // 标签显示（搜索模式）
+    let tagsHtml = ''
+    if (flag === 'search' && Array.isArray(item.tags)) {
+      tagsHtml = `<div class="video-tags-show">` +
+        item.tags.map(t => `<span class="video-tag-item" data-tag-id="${t.id}">${t.name}</span>`).join('') +
+        `</div>`
+    }
+
+    card.innerHTML = `
+      ${previewHtml}
+
+      <div class="video-meta">
+        <span class="video-title">${item.title.replace(/\.[^/.]+$/, '')}</span>
+        <span class="video-artist">${item.artist}</span>
+      </div>
+
+      ${tagsHtml}
+
+      <div class="${tagClass}" title="${tagTitle}">${tagText}</div>
+    `
+
+    resultsContainer.appendChild(card)
+
+    // 卡片点击跳转逻辑
+    card.addEventListener('click', async (e) => {
+
+      // 如果点击的是进度条，不跳转
+      if (e.target.closest('.video-progress')) return
+
+      // 如果点击的是标签按钮，不跳转
+      if (e.target.closest(`.${tagClass}`)) return
+
+      // 如果点击的是搜索标签，不跳转
+      if (e.target.closest('.video-tag-item')) return
+
+      // 判断是否有效 无效就删除
+      const workId = card.dataset.workId
+      try {
+        // ===== 先检测 alive =====
+        const res = await fetch('/general/api/alive', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ work_id: workId })
+        })
+
+        const aliveData = await res.json()
+
+        if (!aliveData.is_alive) {
+          showToast('资源失效，已自动移除', 'warning')
+          removeCardWithAnimation(card)
+          return
+        }
+        // 其他区域全部跳转
+        window.location.href = `/video/reader?work_id=${item.work_id}`
+      } catch (err) {showToast('检测失败，请稍后再试', 'error')}
+    })
+
+    // 视频交互逻辑
+    if (isVideo) {
+      const video = card.querySelector('.preview-video')
+      const progress = card.querySelector('.video-progress')
+      const cover = card.querySelector('.video-cover')
+
+      let isHovering = false
+      let hasLoaded = false
+
+      /* 鼠标进入播放 */
+      card.addEventListener('mouseenter', () => {
+        isHovering = true
+
+        if (!hasLoaded) {
+          video.src = video.dataset.src
+          hasLoaded = true
+        }
+
+        cover.style.opacity = '0'
+        video.currentTime = 0
+        video.play().catch(() => {})
+      })
+
+      /* 鼠标离开恢复封面 */
+      card.addEventListener('mouseleave', () => {
+        isHovering = false
+        video.pause()
+        video.currentTime = 0
+
+        cover.style.opacity = '1'
+      })
+
+      /* 播放时更新进度条 */
+      video.addEventListener('timeupdate', () => {
+        if (video.duration) {
+          const percent = (video.currentTime / video.duration) * 100
+          progress.value = percent
+          progress.style.setProperty('--percent', `${percent}%`)
+        }
+      })
+
+      /* 拖动进度条预览 */
+      progress.addEventListener('input', () => {
+        if (video.duration && isHovering) {
+          video.currentTime = (progress.value / 100) * video.duration
+          progress.style.setProperty('--percent', `${progress.value}%`)
+        }
+      })
+    }
+  })
+
+  if(flag === 'search') renderPagination(renderPendingVideos, search_data)
+}
+
+/**** 新增标签 ****/
+// 点击添加标签按钮
+let currentTaggingCard = null
+
+// 点击 新增标签按钮 清空状态 拉标签和打开弹窗
+document.addEventListener('click', e => {
+  if (!e.target.classList.contains('tag-btn')) return
+
+  currentTaggingCard = e.target.closest('.video-card')
+
+  // 清空上一次残留的 UI 状态
+  const container = document.getElementById('filter-container-pop')
+  container.innerHTML = ''
+
+  // 拉标签
+  fetch(`/general/api/tags?resource_type_id=${resourceTypeId}`)
+    .then(res => res.json())
+    .then(res => {
+      if (!res.success) {
+        currentTaggingCard = null
+        return alert('标签加载失败')
+      }
+
+      renderFilters(res.data, 'filter-container-pop')
+
+      // 打开弹窗
+      document.getElementById('tag-modal').classList.remove('hidden')
+    })
+})
+
+// 点击取消弹窗
+document.getElementById('tag-cancel').onclick = () => {
+  closeTagModal()
+}
+
+function closeTagModal() {
+  document.getElementById('tag-modal').classList.add('hidden')
+  document.getElementById('filter-container-pop').innerHTML = ''
+  currentTaggingCard = null
+
+  // 清除所有标签的选中状态
+  const tags = document.querySelectorAll('.tag')
+  tags.forEach(tag => {
+    tag.classList.remove('active')
+  })
+}
+
+// 点击弹窗 确认按钮
+document.getElementById('tag-submit').onclick = () => {
+  if (!currentTaggingCard) return
+
+  const tagIds = Array.from(
+    document.querySelectorAll('#filter-container-pop .tag.active')
+  ).map(t => Number(t.dataset.tagId))
+
+  if (!tagIds.length) {
+    return alert('至少选择一个标签')
+  }
+
+  const workId = currentTaggingCard.dataset.workId
+  const resourceTypeId = currentTaggingCard.dataset.resourceTypeId
+  const cardStatus = currentTaggingCard.dataset.cardStatus
+
+  fetch('/general/api/tagging/tagging', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      work_id: workId,
+      tag_ids: tagIds,
+      resource_type_id: resourceTypeId
+    })
+  })
+    .then(res => res.json())
+    .then(async res => {
+      if (!res.success) {
+        alert('保存失败')
+        return
+      }
+
+      // 移除元素并且关闭弹窗 如果是编辑的情况下仅刷新标签
+      const card = currentTaggingCard
+
+      if (cardStatus !== 'edit') {
+        // 先加摇动动画
+        card.classList.add('shake')
+
+        // 动画结束后飞出去
+        card.addEventListener('animationend', function handler(e) {
+          if (e.animationName === 'shake') {
+            card.classList.remove('shake')
+            card.classList.add('fly-out-right')
+          }
+          // flyOutRight 动画结束后真正移除元素
+          if (e.animationName === 'flyOutRight') {
+            card.remove()
+          }
+        })
+      } else {
+        await refreshCardTags(card)
+        showToast('修改成功')
+      }
+
+      // 关闭弹窗
+      closeTagModal()
+    })
+}
+
+/**** 搜索功能 ****/
+// ===== 搜索按钮点击触发 =====
+searchBtns.forEach(btn => {
+  btn.addEventListener('click', () => {
+    resultsContainer.innerHTML = ''
+    currentPage = 1
+    doSearch(renderPendingVideos)
+  })
+})
+
+// ===== 获取搜索选中的标签 =====
+function getSelectedTagIds() {
+  const tags = document.querySelectorAll('.filter-group .tag.active')
+  return Array.from(tags).map(t => t.dataset.tagId)
+}
+
+/*** 编辑标签功能 ***/
+// 点击 编辑标签按钮 清空状态 拉标签和打开弹窗
+document.addEventListener('click', async e => {
+  if (!e.target.classList.contains('tag-edit-btn')) return
+
+  currentTaggingCard = e.target.closest('.video-card')
+  const workId = currentTaggingCard.dataset.workId
+
+  // 清空上一次残留的 UI 状态
+  const container = document.getElementById('filter-container-pop')
+  container.innerHTML = ''
+
+  try {
+    // 并行请求两个接口
+    const [allTagsRes, activeTagsRes] = await Promise.all([
+      fetch(`/general/api/tags?resource_type_id=${resourceTypeId}`).then(r => r.json()),
+      fetch(
+        `/general/api/tagging/tagging?work_id=${workId}&resource_type_id=${resourceTypeId}`
+      ).then(r => r.json())
+    ])
+    console.log(allTagsRes)
+    console.log(activeTagsRes)
+    if (!allTagsRes.success || !activeTagsRes.success) {
+      currentTaggingCard = null
+      return alert('标签加载失败')
+    }
+
+    // 获取已打标标签 ID
+    const activeTagIds = activeTagsRes.data.map(t => t.id)
+
+    // 渲染弹窗并点亮已打标标签
+    renderFilters(allTagsRes.data, 'filter-container-pop', activeTagIds)
+
+    // 打开弹窗
+    document.getElementById('tag-modal').classList.remove('hidden')
+  } catch (err) {
+    console.error(err)
+    currentTaggingCard = null
+    alert('标签加载失败')
+  }
+})
+
+// 刷新当前卡片
+async function refreshCardTags(card) {
+  const workId = card.dataset.workId
+  const resourceTypeId = card.dataset.resourceTypeId
+
+  const res = await fetch(
+    `/general/api/tagging/tagging?work_id=${workId}&resource_type_id=${resourceTypeId}`
+  ).then(r => r.json())
+
+  if (!res.success) return
+
+  const tagsShow = card.querySelector('.video-tags-show')
+  if (!tagsShow) return
+
+  tagsShow.innerHTML = res.data
+    .map(tag =>
+      `<span class="video-tag-item" data-tag-id="${tag.id}">${tag.name}</span>`
+    )
+    .join('')
+}
+
+</script>
+</body>
+</html>

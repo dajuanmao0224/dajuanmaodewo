@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" href="{{ url_for('static', filename='favicon.ico') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/music_tagging.css') }}">
+<title>音乐搜索</title>
+</head>
+
+<body>
+<!--提示框-->
+<div id="toast" class="toast"></div>
+
+<div class="container">
+
+<!-- 搜索 -->
+<div class="search-bar">
+  <input type="text" placeholder="搜索歌曲 / 歌手…">
+
+  <!-- 桌面端文字按钮 -->
+  <button class="btn-text search-btn">搜歌曲</button>
+  <button class="btn-text back-btn" data-url="{{ url_for('home.home') }}">返回</button>
+  <button class="btn-text back-btn" data-url="{{ url_for('music.music_tagging') }}">打标</button>
+
+  <!-- 手机端 -->
+  <button class="btn-icon btn-search" aria-label="搜索"></button>
+  <button class="btn-icon btn-back" aria-label="返回" data-url="{{ url_for('home.home') }}"></button>
+</div>
+
+<!-- ===== 分类筛选===== -->
+<div id="filter-container"></div>
+
+<!-- ===== 灰色分隔栏===== -->
+<div class="center-divider"></div>
+
+<!-- ===== 搜索结果，导入结果（音乐播放器） ===== -->
+<div class="results" id="results-container"></div>
+
+<!-- 用于标签编辑的底部弹窗-->
+<div id="tag-modal" class="modal hidden">
+  <div class="modal-content">
+    <div id="filter-container-pop"></div>
+
+    <div class="modal-footer">
+      <button id="tag-cancel">取消</button>
+      <button id="tag-submit">确定</button>
+    </div>
+  </div>
+</div>
+
+</div>
+
+<script src="{{ url_for('static', filename='js/general.js') }}"></script>
+<script>
+// 提示框
+let toastTimer = null
+const resultsContainer = document.querySelector('.results')
+const searchInput = document.querySelector('.search-bar input')
+const searchBtns = document.querySelectorAll('.search-btn, .btn-search')
+
+// 当前的资源类型
+const resourceTypeId = 3
+
+/**** 路由跳转 ****/
+document.addEventListener('click', e => {
+  const btn = e.target.closest('.back-btn, .btn-back')
+  if (!btn) return
+
+  const url = btn.dataset.url
+  if (url) location.href = url
+})
+
+/**** 页面首次打开时的标签渲染 ****/
+// 从后端获取所有用于筛选的标签
+fetch(`/general/api/tags?resource_type_id=${resourceTypeId}`)
+  .then(res => res.json())
+  .then(res => {
+    if (!res.success) return
+    renderFilters(res.data)
+  })
+
+// 渲染标签 增减按钮用于修改标签 + 弹窗复用逻辑
+function renderFilters(categories, containerId = 'filter-container', activeTagIds = []) {
+  const container = document.getElementById(containerId)
+  container.innerHTML = ''
+
+  categories.forEach(cat => {
+    const group = document.createElement('div')
+    group.className = 'filter-group'
+    group.dataset.categoryId = cat.category_id
+
+    // 渲染每个标签
+    const tagsHtml = cat.tags.map(t => {
+      const isActive = activeTagIds.includes(t.id) ? 'active' : ''
+      return `<div class="tag ${isActive}" data-tag-id="${t.id}">${t.name}</div>`
+    }).join('')
+
+    group.innerHTML = `
+      <div class="filter-title">
+        <span>${cat.category_name}</span>
+        <span class="arrow">▼</span>
+      </div>
+
+      <div class="tags">
+        ${tagsHtml}
+      </div>
+    `
+
+    container.appendChild(group)
+  })
+
+  bindFilterEvents(containerId)
+}
+
+// 折叠和增删标签
+let filterContainerPopEventListener = null; // 用来存储事件监听器引用
+function bindFilterEvents(containerId = 'filter-container') {
+  const container = document.getElementById(containerId)
+
+  // 移除现有的事件监听器，防止重复绑定
+  if (filterContainerPopEventListener) {
+    container.removeEventListener('click', filterContainerPopEventListener)
+  }
+
+  // 事件监听器
+  filterContainerPopEventListener = (e) => {
+    const group = e.target.closest('.filter-group')
+    if (!group) return
+
+    // 展开 / 收起
+    if (e.target.classList.contains('filter-title') || e.target.closest('.filter-title')) {
+      group.classList.toggle('open')
+      return
+    }
+
+    // 标签点击
+    const tag = e.target.closest('.tag')
+    if (tag) {
+      e.stopPropagation()
+      const tags = group.querySelectorAll('.tag')
+      const isActive = tag.classList.contains('active')
+
+      tags.forEach(t => t.classList.remove('active'))
+      if (!isActive) {
+        tag.classList.add('active')
+      }
+    }
+  }
+  // 绑定新的事件监听器
+  container.addEventListener('click', filterContainerPopEventListener)
+}
+
+// 渲染搜索音乐卡片结果
+function renderPendingSongs(data) {
+  data.list.forEach(item => {
+    const card = document.createElement('div')
+    card.className = 'music-card'
+    card.dataset.workId = item.work_id
+    card.dataset.resourceTypeId = item.resource_type_id
+    card.dataset.audio = item.audio_url
+    card.dataset.lyric = item.audio_url.replace(/\.mp3$/, '.lrc')
+
+    // 构建标签显示
+    tagsHtml = `<div class="tags-show" style="margin:4px 0; display:flex;gap:4px;flex-wrap:wrap;">` +
+      item.tags.map(t => `<span class="tag-item" data-tag-id="${t.id}">${t.name}</span>`).join('') +
+      `</div>`
+
+    card.innerHTML = `
+      <audio></audio>
+      <div class="player-top">
+        <div class="player-row">
+          <button class="play-btn"><span class="icon play"></span></button>
+          <canvas class="waveform"></canvas>
+        </div>
+        <input class="progress" type="range" min="0" max="100" value="0">
+      </div>
+
+      <div class="lyrics"></div>
+
+      <div class="music-info">
+        <div class="music-meta">
+          <span class="music-title">${item.title.replace(/\.[^/.]+$/, '')}</span>
+          <span class="dot">·</span>
+          <span class="music-artist">${item.artist}</span>
+        </div>
+        ${tagsHtml}
+        <div class="music-heat">🔥 ${item.heat}</div>
+      </div>
+
+      <div class="tagging-tags" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;"></div>
+    `
+    resultsContainer.appendChild(card)
+  })
+
+  // 搜索场景下渲染分页
+  renderPagination(renderPendingSongs, data)
+
+  // 新增卡片后重新初始化播放器和打标事件
+  initPlayers()
+}
+
+// ===== 初始化播放器（波形、进度条、歌词） =====
+function initPlayers() {
+  document.querySelectorAll('.music-card').forEach(card => {
+    const audio = card.querySelector('audio')
+    const playBtn = card.querySelector('.play-btn')
+    const progress = card.querySelector('.progress')
+    const canvas = card.querySelector('.waveform')
+    const lyricsBox = card.querySelector('.lyrics')
+    const audioSrc = card.dataset.audio
+    const lyricSrc = card.dataset.lyric
+    const workId = card.dataset.workId
+
+    audio.src = audioSrc
+
+    // ===== 初始化灰色波形 =====
+    const ctx = canvas.getContext('2d')
+    canvas.width = canvas.offsetWidth
+    canvas.height = canvas.offsetHeight
+    function drawPlaceholderWave() {
+      ctx.clearRect(0,0,canvas.width,canvas.height)
+      ctx.fillStyle = '#d1d5db'
+      const bars = 48
+      const barW = canvas.width / bars
+      for (let i = 0; i < bars; i++) {
+        const h = Math.random() * canvas.height * 0.6 + 6
+        ctx.fillRect(i * barW, canvas.height - h, barW * 0.6, h)
+      }
+    }
+    drawPlaceholderWave()
+
+    // ===== Web Audio 波形 =====
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)()
+    const source = audioCtx.createMediaElementSource(audio)
+    const analyser = audioCtx.createAnalyser()
+    analyser.fftSize = 256
+    source.connect(analyser)
+    analyser.connect(audioCtx.destination)
+    const dataArray = new Uint8Array(analyser.frequencyBinCount)
+
+    function drawWave() {
+      requestAnimationFrame(drawWave)
+      analyser.getByteFrequencyData(dataArray)
+      ctx.clearRect(0, 0, canvas.width, canvas.height)
+      const barCount = 48
+      const half = barCount / 2
+      const gap = 3
+      const barW = (canvas.width - gap * barCount) / barCount
+      const usableBins = Math.floor(dataArray.length * 0.85)
+      const step = Math.floor(usableBins / half)
+      const centerX = canvas.width / 2
+      ctx.fillStyle = '#1677ff'
+      for (let i = 0; i < half; i++) {
+        let sum = 0
+        for (let j = 0; j < step; j++) sum += dataArray[i * step + j]
+        const v = sum / step
+        const normalized = v / 255
+        const eased = Math.pow(normalized, 0.8)
+        const h = eased * canvas.height * 0.9
+        const xL = centerX - (i + 1) * (barW + gap)
+        const xR = centerX + i * (barW + gap)
+        ctx.fillRect(xL, canvas.height - h, barW, h)
+        ctx.fillRect(xR, canvas.height - h, barW, h)
+      }
+    }
+
+    // ===== 播放 / 暂停 =====
+    const icon = playBtn.querySelector('.icon')
+    playBtn.onclick = async () => {
+      if (audio.paused) {
+        // 先判断资源是否失效了
+        const aliveRes = await fetch('/general/api/alive', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ work_id: workId })
+        });
+        const aliveData = await aliveRes.json();
+
+        if (!aliveData.is_alive) {
+          // 资源已失效，直接移除卡片
+          showToast('资源失效，已自动移除', 'warning');
+          removeCardWithAnimation(card);
+          return;
+        }
+
+        await audio.play()
+        await audioCtx.resume()
+        icon.classList.remove('play')
+        icon.classList.add('pause')
+        drawWave()
+
+        // 点击播放时热度 +1
+        fetch('/general/api/heat/increase', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ work_id: workId })
+        }).then(res => res.json())
+          .then(res => {
+            if (res.success) {
+              card.querySelector('.music-heat').textContent = `🔥 ${res.new_heat}`
+            }
+          })
+          }
+      else {
+            audio.pause()
+            icon.classList.remove('pause')
+            icon.classList.add('play')
+          }
+    }
+
+    // ===== 进度条 =====
+    audio.ontimeupdate = () => {
+      progress.value = (audio.currentTime / audio.duration) * 100 || 0
+      progress.style.setProperty('--percent', `${progress.value}%`)
+
+      // 调用歌词更新
+      const ps = lyricsBox.querySelectorAll('p')
+      ps.forEach(p => p.classList.remove('active'))
+      for (let i = ps.length - 1; i >= 0; i--) {
+        const t = parseFloat(ps[i].dataset.time) || 0
+        if (audio.currentTime >= t) {
+          ps[i].classList.add('active')
+          ps[i].scrollIntoView({ block: 'center', behavior: 'auto' }) // 避免抖动
+          break
+        }
+      }
+    }
+    progress.oninput = () => {
+      audio.currentTime = (progress.value / 100) * audio.duration
+      progress.style.setProperty('--percent', `${progress.value}%`)
+    }
+
+    // ===== LRC 加载与解析 =====
+    let lrcLines = []
+    fetch(lyricSrc)
+      .then(res => res.text())
+      .then(text => {
+        lrcLines = parseLRC(text)
+        renderLyrics(lrcLines)
+      })
+    function parseLRC(text) {
+      const lines = text.split('\n')
+      const result = []
+      lines.forEach(line => {
+        const match = line.match(/\[(\d+):(\d+\.?\d*)\](.*)/)
+        if (!match) return
+        const time = parseInt(match[1]) * 60 + parseFloat(match[2])
+        result.push({ time, text: match[3].trim() })
+      })
+      return result.sort((a,b) => a.time - b.time)
+    }
+    function renderLyrics(lines) {
+      lyricsBox.innerHTML = ''
+      lines.forEach(l => {
+        const p = document.createElement('p')
+        p.textContent = l.text
+        p.dataset.time = l.time
+        lyricsBox.appendChild(p)
+      })
+    }
+  })
+}
+
+/**** 搜索功能 ****/
+// ===== 搜索按钮点击触发 =====
+searchBtns.forEach(btn => {
+  btn.addEventListener('click', () => {
+    resultsContainer.innerHTML = ''
+    currentPage = 1
+    doSearch(renderPendingSongs)
+  })
+})
+
+// ===== 获取搜索选中的标签 =====
+function getSelectedTagIds() {
+  const tags = document.querySelectorAll('.filter-group .tag.active')
+  return Array.from(tags).map(t => t.dataset.tagId)
+}
+
+</script>
+</body>
+</html>

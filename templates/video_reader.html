@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/video_reader.css') }}">
+    <title>视频播放</title>
+</head>
+<body>
+    <div class="page-wrapper">
+        <div class="main-area">
+            <div class="video-container">
+                <div class="video-wrapper">
+                    <video id="videoPlayer" controls>
+                    <source id="videoSource" src="" type="video/mp4">
+                    <!-- 字幕轨道 -->
+                    <track id="subtitleTrack" label="中文" kind="subtitles" srclang="zh" src="" default>
+                        Your browser does not support the video tag.
+                    </video>
+                </div>
+            <div class="controls">
+    <!-- 左侧控件 -->
+    <div class="controls-left">
+        <div class="controls-group">
+            <input type="text" id="startTime" readonly>
+            <button id="setStart">开始点</button>
+        </div>
+        <div class="controls-group">
+            <input type="text" id="endTime" readonly>
+            <button id="setEnd">结束点</button>
+        </div>
+    </div>
+
+    <!-- 右侧控件 -->
+    <div class="controls-right">
+        <button id="loopBtn">循环播放</button>
+        <select id="speed">
+            <option value="0.5">0.5x</option>
+            <option value="1" selected>1x</option>
+            <option value="2">2x</option>
+            <option value="4">4x</option>
+            <option value="8">8x</option>
+        </select>
+    </div>
+</div>
+        </div>
+            <div class="series-container" id="seriesContainer"></div>
+        </div>
+        <!-- 右侧最近查看 -->
+        <div class="sidebar">
+            <h3>最近查看</h3>
+            <div class="recent-list">
+                <!-- JS 动态插入 -->
+            </div>
+        </div>
+    </div>
+
+
+<script>
+let videoPlayer = document.getElementById("videoPlayer");
+let videoSource = document.getElementById("videoSource");
+let startTimeInput = document.getElementById("startTime");
+let endTimeInput = document.getElementById("endTime");
+let startBtn = document.getElementById("setStart");
+let endBtn = document.getElementById("setEnd");
+let loopBtn = document.getElementById("loopBtn");
+let speedSelect = document.getElementById("speed");
+let seriesContainer = document.getElementById("seriesContainer");
+
+let startPoint = null;
+let endPoint = null;
+let loopMode = false;
+let seriesData = [];
+let currentEpisode = 0;
+
+// 获取 URL 中的 work_id 参数
+const urlParams = new URLSearchParams(window.location.search);
+const workId = urlParams.get('work_id');
+
+// 动态加载字幕
+let subtitleTrack = document.getElementById("subtitleTrack");
+
+// 封装：加载视频+字幕
+function loadVideoWithSubtitle(videoPath, index = null) {
+    if (index !== null) {
+        currentEpisode = index;
+    }
+
+    // 替换 Windows 路径分隔符
+    videoPath = videoPath.replace(/\\/g, '/');
+    videoSource.src = videoPath;
+
+    // 自动生成字幕路径：把扩展名替换为 .vtt
+    let subtitlePath = videoPath.replace(/\.[^/.]+$/, ".vtt");
+    subtitleTrack.src = subtitlePath;
+
+    // 重新加载视频和字幕
+    videoPlayer.load();
+
+    // 自动播放（如果允许）
+    videoPlayer.play().catch(() => {});
+}
+
+// 请求视频数据
+fetch(`/general/api/video/series?work_id=${workId}`)
+    .then(response => response.json())
+    .then(data => {
+        if (data.is_dir) {
+            seriesData = data.data;
+            displaySeriesButtons(seriesData);
+            // 自动加载第一集
+            if (seriesData.length > 0) {
+                loadVideoWithSubtitle(seriesData[0]);
+
+                // 默认选中第一个
+                setTimeout(() => {
+                    const firstBtn = document.querySelector('#seriesContainer button');
+                    if (firstBtn) firstBtn.classList.add('active');
+                }, 0);
+            }
+        } else {
+            loadVideoWithSubtitle(data.data);
+            // 检查是否允许自动播放
+            if (sessionStorage.getItem("allowAutoPlay") === "true") {
+                videoPlayer.play().catch(err => {
+                    console.log("自动播放失败:", err);
+                });
+                sessionStorage.removeItem("allowAutoPlay");
+            }
+        }
+    });
+
+// 倍速控制
+speedSelect.addEventListener('change', () => {
+    videoPlayer.playbackRate = parseFloat(speedSelect.value);
+});
+
+// 记录开始时间
+startBtn.addEventListener('click', () => {
+    startPoint = videoPlayer.currentTime;
+    startTimeInput.value = formatTime(startPoint);
+});
+
+// 记录结束时间
+endBtn.addEventListener('click', () => {
+    endPoint = videoPlayer.currentTime;
+    if (endPoint < startPoint) {
+        alert("结束点不能小于开始点");
+        return;
+    }
+    endTimeInput.value = formatTime(endPoint);
+});
+
+// 循环播放
+loopBtn.addEventListener('click', () => {
+    loopMode = !loopMode;
+    if (loopMode) {
+        loopBtn.style.backgroundColor = "#e83e8c";
+        loopBtn.textContent = "循环中";
+        if (startPoint !== null) videoPlayer.currentTime = startPoint;
+        videoPlayer.play();
+    } else {
+        loopBtn.style.backgroundColor = "#1677ff";
+        loopBtn.textContent = "循环播放";
+    }
+});
+
+// 监听视频播放结束
+videoPlayer.addEventListener('timeupdate', () => {
+    if (loopMode && startPoint !== null && endPoint !== null) {
+        if (videoPlayer.currentTime >= endPoint) {
+            videoPlayer.currentTime = startPoint;
+            videoPlayer.play();
+        }
+    }
+});
+
+// 格式化时间
+function formatTime(seconds) {
+    let date = new Date(0);
+    date.setSeconds(seconds);
+    return date.toISOString().substr(11, 8); // HH:MM:SS
+}
+
+// 展示剧集按钮
+function displaySeriesButtons(series) {
+    seriesContainer.innerHTML = ''; // 先清空容器
+
+    series.forEach((item, index) => {
+        let button = document.createElement("button");
+        button.setAttribute("title", item.split("\\").pop());
+        button.textContent = `第 ${index + 1} 集`;
+
+        button.addEventListener('click', () => {
+            // 移除所有按钮 active
+            document.querySelectorAll('#seriesContainer button')
+                .forEach(btn => btn.classList.remove('active'));
+            // 当前按钮 active
+            button.classList.add('active');
+            // 点击按钮加载视频+字幕
+            loadVideoWithSubtitle(item, index);
+        });
+        seriesContainer.appendChild(button);
+    });
+}
+
+// 渲染最近查看列表
+function renderRecentVideos() {
+    const container = document.querySelector('.recent-list');
+    if (!container) return;
+
+    // 清空
+    container.innerHTML = '';
+
+    // 获取 localStorage
+    const recentList = JSON.parse(localStorage.getItem('recentVideos') || '[]');
+
+    recentList.forEach(item => {
+        // 创建容器
+        const div = document.createElement('div');
+        div.className = 'recent-item';
+        div.dataset.workId = item.workId;
+
+        // 封面/缩略图
+        const coverWrapper = document.createElement('div');
+        coverWrapper.className = 'recent-preview-wrapper';
+        const img = document.createElement('img');
+        img.className = 'recent-thumb';
+        img.src = item.cover || '/static/cover-placeholder.png';
+        coverWrapper.appendChild(img);
+
+        // 如果 thumb 存在，创建 video 元素用于 hover 预览
+        if (item.thumb) {
+            const video = document.createElement('video');
+            video.className = 'recent-thumb-video';
+            video.src = item.thumb;
+            video.muted = true;
+            video.preload = 'none';
+            video.style.position = 'absolute';
+            video.style.top = '0';
+            video.style.left = '0';
+            video.style.width = '100%';
+            video.style.height = '100%';
+            video.style.display = 'none';
+            coverWrapper.appendChild(video);
+
+            // 鼠标 hover
+            coverWrapper.addEventListener('mouseenter', () => {
+                img.style.display = 'none';
+                video.style.display = 'block';
+                video.currentTime = 0;
+                video.play().catch(()=>{});
+            });
+            coverWrapper.addEventListener('mouseleave', () => {
+                video.pause();
+                video.style.display = 'none';
+                img.style.display = 'block';
+            });
+        }
+
+        // 信息区域
+        const info = document.createElement('div');
+        info.className = 'recent-info';
+        info.innerHTML = `
+            <span class="recent-title">${item.title}</span>
+            <span class="recent-author">${item.artist}</span>
+        `;
+
+        div.appendChild(coverWrapper);
+        div.appendChild(info);
+
+        // 点击跳转
+        div.addEventListener('click', () => {
+            sessionStorage.setItem("allowAutoPlay", "true");
+            window.location.href = `/video/reader?work_id=${item.workId}`;
+        });
+
+        container.appendChild(div);
+    });
+}
+
+// 页面加载时渲染
+document.addEventListener('DOMContentLoaded', renderRecentVideos);
+
+// 自动连播
+videoPlayer.addEventListener("ended", () => {
+
+    if (!seriesData.length) return;
+    let nextIndex = currentEpisode + 1;
+    if (nextIndex >= seriesData.length) return; // 已经最后一集
+
+    currentEpisode = nextIndex;
+    loadVideoWithSubtitle(seriesData[nextIndex], nextIndex);
+
+    // 切换按钮高亮
+    const buttons = document.querySelectorAll("#seriesContainer button");
+    buttons.forEach(btn => btn.classList.remove("active"));
+
+    if (buttons[nextIndex]) {
+        buttons[nextIndex].classList.add("active");
+    }
+});
+</script>
+</body>
+</html>

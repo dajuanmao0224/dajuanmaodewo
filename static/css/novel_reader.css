@@ -1,0 +1,145 @@
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html, body {
+  height: 100%;
+}
+
+/* =============================
+   页面整体布局
+============================= */
+body {
+  display: flex;
+  flex-direction: column;
+  background: rgba(0, 0, 0, 0.8);
+  overflow: hidden; /* 关键：避免 iframe 双滚动 */
+}
+
+/* =============================
+   顶部栏
+============================= */
+.reader-header {
+  height: 48px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px;
+  color: #fff;
+  z-index: 10;
+}
+
+.reader-header button {
+  background: none;
+  border: none;
+  color: #fff;
+  font-size: 18px;
+  cursor: pointer;
+}
+
+.reader-header span {
+  font-size: 14px;
+  opacity: 0.85;
+}
+
+/* =============================
+   阅读区域（核心）
+============================= */
+#reader-container {
+  flex: 1;
+  position: relative;
+
+  width: 100%;
+  height: 100%;
+
+  background: #fff;
+  overflow: hidden; /* ❗ EPUB 必须 */
+}
+
+/* =============================
+   EPUB.js 内部结构适配
+============================= */
+
+/* epub.js 会在容器里插入 div + iframe */
+#reader-container > div {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+#reader-container iframe {
+  width: 100% !important;
+  height: 100% !important;
+  border: none;
+  background: #fff;
+}
+
+/* ===== EPUB 目录面板 ===== */
+.epub-next-chapter {
+  display: none;
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 10px 18px;
+  background: #222;
+  color: #fff;
+  border-radius: 20px;
+  cursor: pointer;
+  z-index: 999;
+}
+.epub-toc {
+  position: fixed;
+  top: 48px;
+  left: 0;
+  bottom: 0;
+  width: 240px;
+  background: #1a1a1a;
+  color: #fff;
+  overflow-y: auto;
+  z-index: 1000;
+}
+.epub-toc.hidden { display: none; }
+.epub-toc li {
+  padding: 10px 14px;
+  cursor: pointer;
+}
+.epub-toc li:hover { background: #333; }
+
+/* 给整个 EPUB.js 容器背景 */
+.epub-container {
+    background-color: #f9f7ef !important;
+}
+
+/* 给 iframe 背景 */
+#reader-container iframe {
+    background-color: #f9f7ef !important;
+}
+
+/*继续阅读下一章按钮样式*/
+#nextChapterBtn{
+  position: fixed;
+  bottom: 80px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  padding: 10px 20px;
+  border-radius: 24px;
+  cursor: pointer;
+  display: none; z-index: 999;
+  white-space: nowrap;
+  flex-shrink: 1;
+}
+
+/* =============================
+   PDF canvas
+============================= */
+#reader-container canvas {
+  display: block;
+  margin: 0 auto;
+  background: #fff;
+  box-shadow: 0 0 12px rgba(0, 0, 0, 0.6);
+}

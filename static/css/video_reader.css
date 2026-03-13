@@ -1,0 +1,289 @@
+body {
+    background-color: #f6f7fb;
+    color: #1f2937;
+    font-family: Arial, sans-serif;
+    padding: 20px;
+    margin: 0;
+}
+
+/* 页面整体双栏布局 */
+.page-wrapper {
+    display: flex;
+    gap: 30px;
+    max-width: 1400px;
+    margin: 0 auto;
+}
+
+/* 左侧主区域 */
+.main-area {
+    flex: 3;
+}
+
+/* 右侧栏 */
+.sidebar {
+    flex: 1;
+    background: #ffffff;
+    border-radius: 8px;
+    padding: 15px;
+    height: fit-content;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+}
+
+.sidebar h3 {
+    margin: 0 0 15px 0;
+    font-size: 16px;
+}
+
+/* 视频区域 */
+.video-container {
+    position: relative;
+    width: 100%;
+}
+
+video {
+    width: 100%;
+    background: black;
+}
+
+/* 控制区 */
+.controls {
+    display: flex;
+    justify-content: space-between; /* 左右对齐 */
+    align-items: center;
+    margin-top: 10px;
+    width: 100%;
+    gap: 20px;
+}
+
+/* 左侧控件：开始/结束 */
+.controls-left {
+    display: flex;
+    gap: 10px; /* PC端左右间距 */
+}
+
+.controls-right select {
+    padding: 8px;
+    background-color: #1677ff;
+    color: white;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    text-align: center; /* 新增：文字居中 */
+}
+
+/* 每组 input+button 或按钮+选择框 */
+.controls-group {
+    display: flex;
+    gap: 10px;
+}
+
+.controls-group input,
+.controls-group button,
+.controls-right button,
+.controls-right select {
+    flex: 1 1 auto;
+    min-width: 80px;
+}
+
+/* 右侧控件：循环+倍速 */
+.controls-right {
+    display: flex;
+    gap: 10px;
+}
+
+/* 通用按钮样式 */
+.controls button {
+    padding: 8px 12px;
+    background-color: #1677ff;
+    color: white;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.controls button:disabled {
+    background-color: #6b7280;
+    cursor: not-allowed;
+}
+
+.controls select {
+    padding: 8px;
+    background-color: #1677ff;
+    color: white;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.controls input {
+    padding: 8px;
+    background-color: #f0f0f0;
+    color: #1f2937;
+    border: 1px solid #6b7280;
+    border-radius: 4px;
+    width: 120px;
+    text-align: center;
+    font-size: 14px;
+    cursor: not-allowed;
+}
+
+/* 剧集列表 */
+.series-container {
+    margin-top: 20px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.series-container button {
+    background-color: #ffffff;
+    border: 1px solid #6b7280;
+    padding: 10px;
+    cursor: pointer;
+    border-radius: 4px;
+}
+
+.series-container button:hover {
+    background-color: #1677ff;
+    color: white;
+}
+
+/* ===== 右侧最近查看样式 ===== */
+
+.recent-item {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 15px;
+    cursor: pointer;
+    align-items: center;
+}
+
+.recent-thumb {
+    width: 100px;
+    height: 60px;
+    object-fit: cover;
+    border-radius: 6px;
+}
+
+.recent-info {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+}
+
+.recent-title {
+    font-weight: bold;
+    font-size: 14px;
+}
+
+.recent-author {
+    font-size: 12px;
+    color: #6b7280;
+}
+
+.recent-tags {
+    margin-top: 5px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+}
+
+.recent-tag {
+    background: #eef2f7;
+    padding: 2px 6px;
+    font-size: 11px;
+    border-radius: 4px;
+}
+
+/* 视频 wrapper 占位，16:9 比例 */
+.video-wrapper {
+    position: relative;
+    width: 100%;
+    padding-bottom: 56.25%; /* 16:9 */
+    background: black;
+}
+
+/* video 填充 wrapper */
+.video-wrapper video {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: black;
+}
+
+/* ===== 响应式 ===== */
+
+/* 小于 1000px，页面垂直堆叠 */
+@media (max-width: 1000px) {
+    .page-wrapper {
+        flex-direction: column;
+    }
+
+    .sidebar {
+        margin-top: 20px;
+    }
+}
+
+/* 手机端：小于 600px */
+@media (max-width: 600px) {
+    .controls {
+        flex-direction: column; /* 控制区垂直排列 */
+        align-items: stretch;
+        gap: 10px;
+    }
+
+    /* 左侧控件垂直排列 */
+    .controls-left {
+        flex-direction: column;
+        width: 100%;
+        gap: 10px;
+    }
+
+    /* 右侧控件保持一行 */
+    .controls-right {
+        flex-direction: row; /* 保持一行 */
+        width: 100%;
+        gap: 10px;
+    }
+
+    .controls-group {
+        flex-direction: row; /* input + button 同一行 */
+        width: 100%;
+        gap: 10px;
+    }
+
+    .controls-group input,
+    .controls-group button,
+    .controls-right button,
+    .controls-right select {
+        flex: 1 1 auto;
+        min-width: 80px;
+    }
+}
+
+.recent-preview-wrapper {
+    position: relative;    /* 关键：让内部绝对定位相对于这个容器 */
+    width: 100px;          /* 可以和 .recent-thumb 一致 */
+    height: 60px;          /* 同上，或者按比例 */
+    overflow: hidden;      /* 防止视频溢出 */
+    border-radius: 6px;    /* 和缩略图保持一致 */
+}
+
+.recent-thumb-video {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;   /* 保持视频比例并填充父容器 */
+    display: none;
+    pointer-events: none; /* 避免鼠标事件影响父容器 */
+}
+
+/*按钮高亮*/
+.series-container button.active {
+    background-color: #1677ff;
+    color: white;
+}

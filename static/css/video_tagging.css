@@ -1,0 +1,160 @@
+/* ===== 视频网格容器 ===== */
+.results {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 16px;
+  justify-items: center; /* 卡片水平居中 */
+}
+
+/* ===== 卡片 ===== */
+.video-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  max-width: 300px;
+}
+
+/* 视频预览或目录封面 */
+.video-preview, .folder-preview {
+  position: relative;
+  width: 100%;
+  height: 180px;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #000;
+}
+
+.preview-video,
+.video-cover,
+.folder-cover {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* 视频进度条 */
+.video-progress {
+  position: absolute;
+  bottom: 6px;
+  left: 5%;
+  width: 90%;
+  z-index: 999;
+}
+
+/* 标题和工作室 */
+.video-meta {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 2px;
+}
+
+.video-title {
+  font-weight: bold;
+  max-width: 100%;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;   /* 标题最多两行 */
+  -webkit-box-orient: vertical;
+  word-break: break-word;
+  line-height: 1.2em;
+}
+
+.video-artist {
+  font-size: 12px;
+  color: #666;
+  white-space: nowrap;
+}
+
+/* 标签 */
+.video-tags-show {
+  display: flex;
+  flex-wrap: wrap;
+  margin: 4px 0;
+}
+
+.video-tags-show .video-tag-item {
+    display: inline-block;
+    padding: 2px 8px;
+    margin: 0px 5px;
+    border: 1px solid #ccc;
+    border-radius: 12px;
+    font-size: 12px;
+    color: #666;
+    white-space: nowrap;
+}
+
+/* 新增/编辑标签按钮 */
+.tag-btn, .tag-edit-btn {
+  margin-top: 4px;
+  padding: 4px 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.video-progress {
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  pointer-events: none;
+}
+
+.video-card:hover .video-progress {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.video-card {
+  cursor: pointer;
+}
+
+.video-progress::-webkit-slider-thumb {
+  cursor: grab;
+}
+
+.video-progress:active::-webkit-slider-thumb {
+  cursor: grabbing;
+}
+
+.video-progress::-moz-range-thumb {
+  cursor: grab;
+}
+
+.video-progress:active::-moz-range-thumb {
+  cursor: grabbing;
+}
+
+.video-cover {
+  z-index: 2;
+  transition: opacity 0.2s ease;
+}
+
+.preview-video {
+  z-index: 1;
+}
+
+/*卡片被删除后的渐隐操作*/
+/* 卡片默认状态 */
+.video-card {
+  transition:
+    opacity 0.35s ease,
+    transform 0.35s ease,
+    height 0.35s ease,
+    margin 0.35s ease,
+    padding 0.35s ease;
+}
+
+/* 移除动画状态 */
+.video-card.removing {
+  opacity: 0;
+  transform: translateY(-10px);
+  height: 0 !important;
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  overflow: hidden;
+}

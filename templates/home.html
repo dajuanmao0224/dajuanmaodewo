@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="{{ url_for('static', filename='favicon.ico') }}">
+  <title>大卷毛的窝</title>
+
+  <style>
+    /* ===== CSS 变量，支持深色模式 ===== */
+    :root {
+      --bg: #f7f7f7;
+      --card: #ffffff;
+      --text: #222;
+      --subtext: #666;
+      --accent: #4f46e5;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #121212;
+        --card: #1e1e1e;
+        --text: #e5e5e5;
+        --subtext: #aaa;
+        --accent: #818cf8;
+      }
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI",
+        Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+
+    /* ===== 主容器 ===== */
+    .container {
+      width: 100%;
+      max-width: 900px;
+      padding: 24px;
+    }
+
+    .title {
+      text-align: center;
+      font-size: 1.8rem;
+      margin-bottom: 8px;
+    }
+
+    .subtitle {
+      text-align: center;
+      color: var(--subtext);
+      margin-bottom: 32px;
+      font-size: 0.95rem;
+    }
+
+    /* ===== 按钮网格 ===== */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 20px;
+    }
+
+    .card {
+      background: var(--card);
+      border-radius: 16px;
+      padding: 28px 20px;
+      text-align: center;
+      cursor: pointer;
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.06);
+      user-select: none;
+    }
+
+    .card:hover {
+      transform: translateY(-4px);
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.12);
+    }
+
+    .icon {
+      font-size: 2.2rem;
+      margin-bottom: 12px;
+    }
+
+    .label {
+      font-size: 1.1rem;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+
+    .desc {
+      font-size: 0.85rem;
+      color: var(--subtext);
+    }
+
+    /* ===== 手机下更舒服 ===== */
+    @media (max-width: 480px) {
+      .title {
+        font-size: 1.5rem;
+      }
+      .card {
+        padding: 24px 16px;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="container">
+    <div class="title">大卷毛的窝</div>
+    <div class="subtitle">小说 · 漫画 · 音乐 · 视频</div>
+
+    <div class="grid">
+      <div class="card" onclick="go('novel')">
+        <div class="icon">📖</div>
+        <div class="label">小说 / 书籍</div>
+        <div class="desc">PDF / EPUB阅读</div>
+      </div>
+
+      <div class="card" onclick="go('comic')">
+        <div class="icon">🖼️</div>
+        <div class="label">漫画</div>
+        <div class="desc">图片序列 / 条漫</div>
+      </div>
+
+      <div class="card" onclick="go('music')">
+        <div class="icon">🎵</div>
+        <div class="label">音乐</div>
+        <div class="desc">个人音乐收藏</div>
+      </div>
+
+      <div class="card" onclick="go('video')">
+        <div class="icon">🎬</div>
+        <div class="label">视频</div>
+        <div class="desc">电影 / 短剧 / 电视剧</div>
+      </div>
+
+      {% if SHOW_HIDDEN_PAGE %}
+      <div class="card" onclick="go('av_video')">
+        <div class="icon">🍔</div>
+        <div class="label">AV</div>
+        <div class="desc">国内 / 海外</div>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <script>
+    function go(type) {
+       window.location.href = `/${type}/search`;
+    }
+  </script>
+</body>
+</html>

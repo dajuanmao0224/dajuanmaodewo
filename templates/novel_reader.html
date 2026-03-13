@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>小说阅读</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+  <link rel="icon" href="{{ url_for('static', filename='favicon.ico') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/novel_reader.css') }}">
+
+  <script src="/static/tools/jszip.min.js"></script>
+  <script src="/static/tools/epub.min.js"></script>
+</head>
+<body>
+
+<header class="reader-header">
+  <button id="btn-prev">◀</button>
+  <span id="reader-title">加载中...</span>
+  <div>
+    <button id="btn-toc">☰</button>
+    <button id="btn-next">▶</button>
+  </div>
+</header>
+
+<div id="epub-toc" class="epub-toc hidden"></div>
+<main id="reader-container"></main>
+
+<div id="nextChapterBtn">继续阅读 · 下一章</div>
+
+<script>
+let epubBook = null;
+let epubRendition = null;
+const params = new URLSearchParams(location.search);
+const workId = params.get("work_id");
+const readerEl = document.getElementById("reader-container");
+const titleEl  = document.getElementById("reader-title");
+
+// 请求跳转过来的接口 判断是启动pdf还是epub的阅读器
+fetch(`/general/api/novel/info?work_id=${workId}`)
+  .then(res => res.json())
+  .then(data => {
+    titleEl.textContent = data.title || "阅读器";
+
+    if (data.format === ".pdf"){ document.querySelector(".reader-header").style.display = "none"; initPdf(data.file_url)}
+    if (data.format === ".epub") window.initEpub(data.file_url);
+  });
+
+// ===== EPUB阅读器 =====
+function bindNextChapterButton(readerEl, nextBtn, epubBook, epubRendition) {
+
+  let markerEl = null;
+  let observer = null;
+
+  function createObserver() {
+    if (!markerEl) {
+      markerEl = document.createElement("div");
+      markerEl.style.width = "100%";
+      markerEl.style.height = "1px";
+      markerEl.style.background = "transparent";
+      markerEl.id = "next-chapter-marker";
+    }
+
+    const iframe = readerEl.querySelector("iframe");
+    if (!iframe) return;
+
+    const doc = iframe.contentDocument;
+    if (!doc) return;
+
+    // 把 marker 放到正文末尾
+    doc.body.appendChild(markerEl);
+
+    if (observer) observer.disconnect();
+
+    // IntersectionObserver root = null 表示 viewport
+    observer = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        const visible = entry.isIntersecting;
+        const location = epubRendition.location;
+        const currentIndex = location?.start?.index ?? 0;
+        const totalChapters = epubBook.spine.length;
+
+        const show = visible && currentIndex < totalChapters - 1;
+
+        console.log(">>> IntersectionObserver 回调", {
+          currentIndex,
+          totalChapters,
+          markerVisible: visible,
+          showButton: show
+        });
+
+        nextBtn.style.display = show ? "block" : "none";
+      });
+    }, { root: null, threshold: 0.1 });
+
+    observer.observe(markerEl);
+  }
+
+  // 点击按钮跳到下一章
+  nextBtn.onclick = () => {
+    const location = epubRendition.location;
+    const currentIndex = location?.start?.index ?? 0;
+    if (currentIndex < epubBook.spine.length - 1) {
+      epubRendition.next();
+      nextBtn.style.display = "none";
+      console.log(">>> 点击下一章，跳到章节", currentIndex + 1);
+    }
+  };
+
+  // 每次章节渲染完成时重新绑定 marker
+  epubRendition.on("rendered", (section) => {
+    console.log(">>> rendered 新章节:", section.href);
+    createObserver();
+  });
+
+  // 初始化一次
+  epubRendition.on("relocated", (location) => {
+    console.log(">>> relocated 事件", location.start.cfi);
+  });
+}
+
+function initEpub(url) {
+  const readerEl = document.getElementById("reader-container");
+  const tocEl = document.getElementById("epub-toc");
+  const nextBtn = document.getElementById("nextChapterBtn");
+
+  readerEl.innerHTML = "";
+  tocEl.innerHTML = "";
+  tocEl.classList.add("hidden");
+
+  epubBook = ePub(url);
+
+  epubRendition = epubBook.renderTo("reader-container", {
+    width: "100%",
+    height: "100%",
+    flow: "scrolled-doc",
+    spread: "none"
+  });
+
+  // 渲染第一页
+  epubBook.ready.then(() => epubRendition.display());
+
+  // ===== 修复封面显示 + 居中 + 放大 =====
+  epubRendition.hooks.content.register(function(contents) {
+      const doc = contents.document;
+      const iframe = readerEl.querySelector("iframe");
+
+      // 安全获取当前页 URL
+      const href = contents.href || (contents.location && contents.location.href) || doc.baseURI || "";
+      const isCover = href.endsWith("OEBPS/Text/cover.xhtml");
+
+      if (isCover) {
+          // ===== 封面逻辑 =====
+          contents.addStylesheetRules({
+              "html": { "height": "auto !important", "min-height": "100vh" },
+              "body": {
+                  "height": "auto !important",
+                  "min-height": "100vh",
+                  "display": "flex",
+                  "flex-direction": "column",
+                  "align-items": "center",
+                  "justify-content": "center",
+                  "text-align": "center"
+              }
+          });
+
+          const imgs = doc.querySelectorAll("img, svg");
+          imgs.forEach(el => {
+              el.style.maxWidth = "80%";
+              el.style.height = "auto";
+              el.style.display = "block";
+              el.style.margin = "0 auto";
+              el.style.minHeight = "300px"; // 保证可见
+          });
+
+          if (iframe) iframe.style.minHeight = "100vh";
+
+      } else {
+          // ===== 正文逻辑 =====
+          contents.addStylesheetRules({
+              "body": {
+                "display": "block",
+                "text-align": "left",   // 左对齐正文
+                "align-items": "unset",
+                "justify-content": "unset"
+              },
+              "img, svg": {
+                "margin": "0",
+                "max-width": "100%",
+                "height": "auto"
+              },
+              "h1":{
+                "color": "#1f1f1f",
+                "font-size": "1.5em",
+                "font-weight": 500,
+                "line-height":" 32px",
+              }
+          });
+          const ps = doc.querySelectorAll("p");
+          ps.forEach(p => {
+              p.style.fontSize = "16px";
+              p.style.lineHeight = "26px";
+              p.style.margin = "8px 0";
+              p.style.textAlign = "left"; // 文字左对齐
+              p.style.color = "#000c";
+          });
+      }
+
+      // 替换 style 中的 height:100vh 防止撑不开
+      const vhNodes = doc.querySelectorAll('[style*="100vh"]');
+      vhNodes.forEach(el => el.style.height = "auto");
+  });
+
+  // 翻页
+  document.getElementById("btn-prev").onclick = () => epubRendition.prev();
+  document.getElementById("btn-next").onclick = () => epubRendition.next();
+
+  // 生成目录
+  epubBook.loaded.navigation.then(nav => {
+    if (!nav || !nav.toc || !nav.toc.length) return;
+
+    const spineHrefs = epubBook.spine.spineItems.map(item => item.href);
+
+    function buildTocList(tocItems, parentUl) {
+      tocItems.forEach(item => {
+        const li = document.createElement("li");
+        li.textContent = item.label || item.text || "章节";
+        li.style.cursor = "pointer";
+
+        li.onclick = (e) => {
+          e.preventDefault();
+          let targetHref = item.href;
+          if (!spineHrefs.includes(targetHref)) targetHref = "Text/" + targetHref;
+          epubRendition.display(targetHref);
+          tocEl.classList.add("hidden");
+        };
+
+        parentUl.appendChild(li);
+
+        if (item.subitems && item.subitems.length) {
+          const subUl = document.createElement("ul");
+          li.appendChild(subUl);
+          buildTocList(item.subitems, subUl);
+        }
+      });
+    }
+
+    const ul = document.createElement("ul");
+    buildTocList(nav.toc, ul);
+    tocEl.appendChild(ul);
+  });
+
+  // 目录按钮
+  document.getElementById("btn-toc").onclick = () => tocEl.classList.toggle("hidden");
+
+  // 跳到下一章按钮
+  bindNextChapterButton(readerEl, nextBtn, epubBook, epubRendition);
+}
+
+window.initEpub = initEpub;
+
+// ===== pdf阅读器 =====
+function initPdf(url) {
+  readerEl.innerHTML = `
+    <iframe
+      src="/static/pdfjs/web/viewer.html?file=${encodeURIComponent(url)}"
+      style="width:100%;height:100%;border:none;">
+    </iframe>
+  `;
+}
+
+</script>
+</body>
+</html>
